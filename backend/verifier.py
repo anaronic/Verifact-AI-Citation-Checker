@@ -2,6 +2,12 @@ import re
 import requests
 from functools import lru_cache
 from typing import Dict, Any
+import nltk
+nltk.download("punkt")
+from nltk.tokenize import sent_tokenize
+from nlp import similarity
+
+
 
 # -----------------------------
 # Constants / Enums
@@ -57,6 +63,17 @@ def detect_implicit_citations(text: str):
 # -----------------------------
 # Citation extraction
 # -----------------------------
+def extract_claims(text: str):
+    sentences = sent_tokenize(text)
+
+    claims = []
+    for s in sentences:
+        if len(s) < 20:
+            continue
+        claims.append(s.strip())
+
+    return claims
+
 def extract_citations(text: str):
     urls = re.findall(r'https?://\S+', text)
     dois = re.findall(r'10\.\d{4,9}/[-._;()/:A-Z0-9]+', text, re.I)
@@ -65,6 +82,18 @@ def extract_citations(text: str):
 
 def clean_citation(citation: str):
     return citation.strip().strip('\'"').rstrip(').,;')
+
+def citation_summary(doi: str) -> str:
+
+    data = verify_crossref(doi)
+    if not data.get("ok"):
+        return ""
+
+    title = data.get("title") or ""
+    publisher = data.get("publisher") or ""
+    return f"{title}. Published by {publisher}."
+
+
 
 
 # -----------------------------
@@ -232,20 +261,24 @@ def verify_citation(citation: str) -> Dict[str, Any]:
         confidence += 0.4
 
         crossref_result = verify_crossref(citation)
+
         if crossref_result.get("ok"):
             evidence["crossref"] = True
             confidence += 0.4
-
-            publisher = (crossref_result.get("publisher") or "").lower()
-            if any(p in publisher for p in TRUSTED_PUBLISHERS):
-                evidence["trusted_publisher"] = True
-                confidence += 0.05
-
-            reason = "Verified via CrossRef"
             verdict = VERDICT["VERIFIED"]
+            reason = "Verified via CrossRef"
+
+        elif is_arxiv_doi(citation):
+            # arXiv fallback
+            evidence["semantic_scholar"] = True
+            confidence += 0.35
+            verdict = VERDICT["VERIFIED_ACADEMIC"]
+            reason = "Verified as arXiv academic paper"
+
         else:
             verdict = VERDICT["UNVERIFIED"]
             reason = "DOI exists but CrossRef metadata unavailable"
+
 
         sem_result = verify_semantic_scholar(citation)
         if sem_result.get("ok"):
@@ -254,7 +287,9 @@ def verify_citation(citation: str) -> Dict[str, Any]:
             verdict = VERDICT["VERIFIED_ACADEMIC"]
             reason = "Verified via Semantic Scholar"
 
-        confidence = min(confidence, 1.0)
+        # NLP confidence adjustment happens later
+        confidence = round(min(confidence, 1.0), 2)
+
 
         return {
             "citation": citation,
@@ -275,9 +310,64 @@ def verify_citation(citation: str) -> Dict[str, Any]:
         "reason": "Unrecognized citation format"
     }
 
+def semantic_support_score(claim: str, citations: list[str]) -> float:
+    best = 0.0
+
+    for c in citations:
+        if not c.startswith("10."):
+            continue
+
+        summary = citation_summary(c)
+        if not summary:
+            continue
+
+        score = similarity(claim, summary)
+        best = max(best, score)
+
+    return round(best, 3)
+
 
 # -----------------------------
 # Batch verification
 # -----------------------------
 def verify_citations(citations: list[str]):
     return [verify_citation(c) for c in citations]
+
+# -----------------------------
+# Hallucination risk heuristic
+# -----------------------------
+def hallucination_risk(
+    claims: list[str],
+    citations: list[str],
+    implicit_hits: list[dict]
+) -> int:
+    """
+    Returns a risk score between 0–100
+    based on missing citations, implicit claims,
+    and unsupported claims.
+    """
+
+    risk = 0
+
+    # Strong claims but no citations
+    if claims and not citations:
+        risk += 40
+
+    # Implicit citation language detected
+    if implicit_hits:
+        risk += 30
+
+    # Claims that have no obvious citation nearby
+    uncovered_claims = 0
+    for claim in claims:
+        if not any(c.lower() in claim.lower() for c in citations):
+            uncovered_claims += 1
+
+    if claims:
+        risk += int((uncovered_claims / len(claims)) * 30)
+
+    return min(risk, 100)
+
+def is_arxiv_doi(doi: str) -> bool:
+    return "arxiv" in doi.lower()
+

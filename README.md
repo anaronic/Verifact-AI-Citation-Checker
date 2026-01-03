@@ -16,8 +16,8 @@ Generative AI models frequently produce responses containing **fabricated, incom
 ---
 
 # Deployed Link (optional)  
-- **Frontend:** https://<your-vercel-url>.vercel.app  
-- **Backend API Docs:** https://<your-render-url>.onrender.com/docs  
+- **Frontend:** https://gfgbq-team-vanaras.vercel.app/
+- **Backend API Docs:** https://gfgbq-team-vanaras.onrender.com/docs  
 
 ---
 

@@ -1,5 +1,7 @@
 fastapi
 uvicorn
-pydantic
 requests
-python-dotenv
+pydantic
+sentence-transformers
+torch
+nltk
