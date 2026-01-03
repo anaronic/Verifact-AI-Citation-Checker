@@ -1,52 +1,283 @@
 import re
 import requests
+from functools import lru_cache
+from typing import Dict, Any
 
-# very simple citation extraction (MVP)
+# -----------------------------
+# Constants / Enums
+# -----------------------------
+VERDICT = {
+    "VERIFIED": "verified",
+    "VERIFIED_ACADEMIC": "verified_academic",
+    "UNVERIFIED": "unverified",
+    "HALLUCINATED": "hallucinated",
+    "UNKNOWN": "unknown",
+    "ERROR": "error"
+}
+
+TRUSTED_PUBLISHERS = {
+    "elsevier",
+    "springer",
+    "ieee",
+    "wiley",
+    "taylor & francis",
+    "oxford university press",
+    "cambridge university press"
+}
+
+IMPLICIT_CITATION_REGEX = re.compile(
+    r'(doi\s*:|'
+    r'nature\s+paper|'
+    r'study\s+by|'
+    r'research\s+by|'
+    r'according\s+to\s+(a|the)\s+study|'
+    r'paper\s+published\s+in)',
+    re.I
+)
+
+def detect_implicit_citations(text: str):
+    matches = []
+
+    for m in IMPLICIT_CITATION_REGEX.finditer(text):
+        start, end = m.span()
+
+        # extract small context window
+        context_start = max(0, start - 30)
+        context_end = min(len(text), end + 30)
+
+        matches.append({
+            "match": m.group(),
+            "start": start,
+            "end": end,
+            "context": text[context_start:context_end]
+        })
+
+    return matches
+
+# -----------------------------
+# Citation extraction
+# -----------------------------
 def extract_citations(text: str):
-    # URLs
     urls = re.findall(r'https?://\S+', text)
-
-    # DOI pattern
     dois = re.findall(r'10\.\d{4,9}/[-._;()/:A-Z0-9]+', text, re.I)
-
     return list(set(urls + dois))
 
 
+def clean_citation(citation: str):
+    return citation.strip().strip('\'"').rstrip(').,;')
+
+
+# -----------------------------
+# URL verification
+# -----------------------------
+HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/120.0.0.0 Safari/537.36"
+    )
+}
+
 def verify_url(url: str):
+    # Try HEAD first
     try:
-        r = requests.head(url, timeout=5, allow_redirects=True)
-        return r.status_code < 400
+        r = requests.head(
+            url,
+            timeout=5,
+            allow_redirects=True,
+            headers=HEADERS
+        )
+        if r.status_code < 400:
+            return {"ok": True}
     except:
-        return False
+        pass
+
+    # Fallback to GET (streamed)
+    try:
+        r = requests.get(
+            url,
+            timeout=5,
+            allow_redirects=True,
+            stream=True,
+            headers=HEADERS
+        )
+        return {"ok": r.status_code < 400}
+    except requests.Timeout:
+        return {"ok": False, "error": "timeout"}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
 
 
-def verify_crossref(doi: str):
-    url = f"https://api.crossref.org/works/{doi}"
-    r = requests.get(url)
-    return r.status_code == 200
 
 
-def verify_citation(citation: str):
-    # URL check
+# -----------------------------
+# DOI.org verification
+# -----------------------------
+def verify_doi_org(doi: str) -> Dict[str, Any]:
+    try:
+        r = requests.head(f"https://doi.org/{doi}", timeout=5, allow_redirects=True)
+        return {"ok": r.status_code < 400}
+    except requests.Timeout:
+        return {"ok": False, "error": "timeout"}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
+# -----------------------------
+# CrossRef verification
+# -----------------------------
+@lru_cache(maxsize=512)
+def verify_crossref(doi: str) -> Dict[str, Any]:
+    try:
+        r = requests.get(f"https://api.crossref.org/works/{doi}", timeout=5)
+        if r.status_code != 200:
+            return {"ok": False}
+
+        data = r.json().get("message", {})
+        publisher = data.get("publisher", "")
+        title = data.get("title", [])
+
+        return {
+            "ok": True,
+            "publisher": publisher,
+            "title": title[0] if title else None
+        }
+    except requests.Timeout:
+        return {"ok": False, "error": "timeout"}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
+# -----------------------------
+# Semantic Scholar verification
+# -----------------------------
+@lru_cache(maxsize=512)
+def verify_semantic_scholar(doi: str) -> Dict[str, Any]:
+    try:
+        url = f"https://api.semanticscholar.org/graph/v1/paper/DOI:{doi}"
+        r = requests.get(url, timeout=5)
+        return {"ok": r.status_code == 200}
+    except requests.Timeout:
+        return {"ok": False, "error": "timeout"}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
+# -----------------------------
+# Confidence helpers
+# -----------------------------
+def confidence_label(score: float) -> str:
+    if score >= 0.85:
+        return "High"
+    if score >= 0.6:
+        return "Medium"
+    return "Low"
+
+
+# -----------------------------
+# Unified verification logic
+# -----------------------------
+def verify_citation(citation: str) -> Dict[str, Any]:
+    citation = clean_citation(citation)
+
+    evidence = {
+        "url_reachable": False,
+        "doi_resolves": False,
+        "crossref": False,
+        "semantic_scholar": False,
+        "trusted_publisher": False
+    }
+
+    confidence = 0.0
+    reason = ""
+
+    # ---------- URL ----------
     if citation.startswith("http"):
-        ok = verify_url(citation)
+        url_result = verify_url(citation)
+        evidence["url_reachable"] = url_result.get("ok", False)
+
+        if evidence["url_reachable"]:
+            confidence = 0.9
+            verdict = VERDICT["VERIFIED"]
+            reason = "URL reachable"
+        else:
+            confidence = 0.1
+            verdict = VERDICT["HALLUCINATED"]
+            reason = url_result.get("error", "Broken or unreachable link")
+
         return {
-            "status": "verified" if ok else "hallucinated",
-            "confidence": 0.9 if ok else 0.1,
-            "reason": "URL reachable" if ok else "Broken or unreachable link"
+            "citation": citation,
+            "verdict": verdict,
+            "confidence": confidence,
+            "confidence_label": confidence_label(confidence),
+            "evidence": evidence,
+            "reason": reason
         }
 
-    # DOI check
+    # ---------- DOI ----------
     if citation.startswith("10."):
-        ok = verify_crossref(citation)
+        doi_result = verify_doi_org(citation)
+        evidence["doi_resolves"] = doi_result.get("ok", False)
+
+        if not evidence["doi_resolves"]:
+            return {
+                "citation": citation,
+                "verdict": VERDICT["HALLUCINATED"],
+                "confidence": 0.1,
+                "confidence_label": "Low",
+                "evidence": evidence,
+                "reason": "DOI does not resolve via doi.org"
+            }
+
+        confidence += 0.4
+
+        crossref_result = verify_crossref(citation)
+        if crossref_result.get("ok"):
+            evidence["crossref"] = True
+            confidence += 0.4
+
+            publisher = (crossref_result.get("publisher") or "").lower()
+            if any(p in publisher for p in TRUSTED_PUBLISHERS):
+                evidence["trusted_publisher"] = True
+                confidence += 0.05
+
+            reason = "Verified via CrossRef"
+            verdict = VERDICT["VERIFIED"]
+        else:
+            verdict = VERDICT["UNVERIFIED"]
+            reason = "DOI exists but CrossRef metadata unavailable"
+
+        sem_result = verify_semantic_scholar(citation)
+        if sem_result.get("ok"):
+            evidence["semantic_scholar"] = True
+            confidence += 0.2
+            verdict = VERDICT["VERIFIED_ACADEMIC"]
+            reason = "Verified via Semantic Scholar"
+
+        confidence = min(confidence, 1.0)
+
         return {
-            "status": "verified" if ok else "hallucinated",
-            "confidence": 0.85 if ok else 0.15,
-            "reason": "Found in CrossRef" if ok else "DOI not found in CrossRef"
+            "citation": citation,
+            "verdict": verdict,
+            "confidence": round(confidence, 2),
+            "confidence_label": confidence_label(confidence),
+            "evidence": evidence,
+            "reason": reason
         }
 
+    # ---------- Unknown ----------
     return {
-        "status": "unknown",
+        "citation": citation,
+        "verdict": VERDICT["UNKNOWN"],
         "confidence": 0.3,
+        "confidence_label": "Low",
+        "evidence": evidence,
         "reason": "Unrecognized citation format"
     }
+
+
+# -----------------------------
+# Batch verification
+# -----------------------------
+def verify_citations(citations: list[str]):
+    return [verify_citation(c) for c in citations]

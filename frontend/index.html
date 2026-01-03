@@ -1,71 +1,114 @@
 <!DOCTYPE html>
 <html>
+
 <head>
-  <title>AI Citation Verifier</title>
-  <style>
-    body {
-      font-family: Arial, sans-serif;
-      background: #f4f4f4;
-      padding: 40px;
-    }
-    textarea {
-      width: 100%;
-      height: 150px;
-      padding: 10px;
-    }
-    button {
-      margin-top: 10px;
-      padding: 10px 20px;
-      font-size: 16px;
-    }
-    .result {
-      margin-top: 20px;
-      background: white;
-      padding: 15px;
-      border-radius: 5px;
-    }
-    .verified { color: green; }
-    .hallucinated { color: red; }
-    .unknown { color: orange; }
-  </style>
+    <title>AI Citation Verifier</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #f4f4f4;
+            padding: 40px;
+        }
+
+        textarea {
+            width: 100%;
+            height: 150px;
+            padding: 10px;
+        }
+
+        button {
+            margin-top: 10px;
+            padding: 10px 20px;
+            font-size: 16px;
+        }
+
+        .result {
+            margin-top: 20px;
+            background: white;
+            padding: 15px;
+            border-radius: 5px;
+        }
+
+        .verified {
+            color: green;
+        }
+
+        .hallucinated {
+            color: red;
+        }
+
+        .unknown {
+            color: orange;
+        }
+    </style>
 </head>
 
 <body>
-  <h2>AI Hallucination & Citation Verification</h2>
+    <h2>AI Hallucination & Citation Verification</h2>
 
-  <textarea id="text" placeholder="Paste AI-generated text here..."></textarea>
-  <br />
-  <button onclick="verify()">Verify</button>
+    <textarea id="text" placeholder="Paste AI-generated text here..."></textarea>
+    <br />
+    <button onclick="verify()">Verify</button>
 
-  <div id="output"></div>
+    <div id="output"></div>
 
-  <script>
-    const BACKEND = "https://end-to-end-notes.onrender.com";
+    <script>
+        const BACKEND = "http://127.0.0.1:8000";
 
-    async function verify() {
-      const text = document.getElementById("text").value;
+        async function verify() {
+            const text = document.getElementById("text").value;
 
-      const res = await fetch(BACKEND + "/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text })
-      });
+            const res = await fetch(BACKEND + "/verify", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ text })
+            });
 
-      const data = await res.json();
-      const out = document.getElementById("output");
-      out.innerHTML = "";
+            const data = await res.json();
+            const out = document.getElementById("output");
+            out.innerHTML = "";
 
-      data.results.forEach(r => {
-        out.innerHTML += `
-          <div class="result ${r.status}">
-            <b>${r.citation}</b><br/>
-            Status: ${r.status}<br/>
-            Confidence: ${Math.round(r.confidence * 100)}%<br/>
-            Reason: ${r.reason}
+            // ✅ NEW: render implicit citation spans
+            if (data.implicit_citations && data.implicit_citations.length > 0) {
+                data.implicit_citations.forEach(hit => {
+                    out.innerHTML += `
+          <div class="result unknown">
+            <b>⚠ Implicit Citation Detected</b><br/>
+            Detected phrase: <i>"${hit.match}"</i><br/>
+            Context:<br/>
+            <code>${hit.context}</code>
           </div>
         `;
-      });
-    }
-  </script>
+                });
+            }
+
+            // Render actual citation results (URLs / DOIs)
+            data.results.forEach(r => {
+                out.innerHTML += `
+        <div class="result ${r.verdict}">
+          <b>${r.citation}</b><br/>
+          Status: ${r.verdict}<br/>
+          Confidence: ${Math.round(r.confidence * 100)}%<br/>
+          Reason: ${r.reason}
+        </div>
+      `;
+            });
+
+            // Empty-state fallback
+            if (
+                data.results.length === 0 &&
+                (!data.implicit_citations || data.implicit_citations.length === 0)
+            ) {
+                out.innerHTML += `
+        <div class="result unknown">
+          No verifiable citations found in the text.
+        </div>
+      `;
+            }
+        }
+    </script>
+
+
 </body>
+
 </html>
