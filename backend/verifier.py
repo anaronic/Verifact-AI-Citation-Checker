@@ -2,10 +2,11 @@ import re
 import requests
 from functools import lru_cache
 from typing import Dict, Any
-import nltk
-nltk.download("punkt")
-from nltk.tokenize import sent_tokenize
 from nlp import similarity
+
+def sent_tokenize(text: str) -> list[str]:
+    """Simple sentence tokenizer replacement."""
+    return [s.strip() for s in re.split(r'[.!?]+', text) if s.strip()]
 
 
 

@@ -1,7 +1,4 @@
 from sentence_transformers import SentenceTransformer, util
-import nltk
-
-nltk.download("punkt")
 
 _model = None
 

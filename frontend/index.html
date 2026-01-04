@@ -127,6 +127,13 @@
             border-left: 4px solid var(--green);
         }
 
+        mark {
+            background: rgba(245, 158, 11, 0.35);
+            color: var(--text);
+            padding: 2px 4px;
+            border-radius: 4px;
+        }
+
         .hallucinated {
             border-left: 4px solid var(--red);
         }
@@ -198,6 +205,8 @@
         </header>
 
         <textarea id="text" placeholder="Paste AI-generated text here…"></textarea>
+        <div id="highlightedText" style="display:none;"></div>
+
 
         <div class="actions">
             <button onclick="verify()">Verify Citations</button>
@@ -235,6 +244,21 @@
             document.getElementById("progressText").innerText = "Verifying citations…";
 
             const data = await res.json();
+            let originalText = text;
+            let highlighted = originalText;
+
+            if (data.implicit_citations) {
+                data.implicit_citations.forEach(hit => {
+                    const escaped = hit.match.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                    const regex = new RegExp(escaped, "gi");
+                    highlighted = highlighted.replace(regex, `<mark>${hit.match}</mark>`);
+                });
+
+                const display = document.getElementById("highlightedText");
+                display.style.display = "block";
+                display.innerHTML = `<div class="result unknown">${highlighted}</div>`;
+            }
+
             document.getElementById("progressText").innerText = "Finalizing results…";
 
             out.innerHTML = "";
