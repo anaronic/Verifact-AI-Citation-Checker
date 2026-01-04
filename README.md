@@ -15,7 +15,7 @@ Generative AI models frequently produce responses containing **fabricated, incom
 
 ---
 
-# Deployed Link (optional)  
+# Deployed Link 
 - **Frontend:** https://gfgbq-team-vanaras.vercel.app/
 - **Backend API Docs:** https://gfgbq-team-vanaras.onrender.com/docs  
 
