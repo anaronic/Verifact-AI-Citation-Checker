@@ -171,7 +171,21 @@ gfgbq-team-vanaras.vercel.app
 
 # Screenshots
 
-*(Add screenshots of the UI showing verified citations, hallucinated links, and implicit citation warnings)*
+### Core Interface
+![Basics](screenshots/basics.png)
+![Buttons & Actions](screenshots/buttons.png)
+
+### Processing & Results
+![Loading State](screenshots/loading.png)
+![Verification Results](screenshots/results.png)
+
+### Insights & Export
+![Dashboard](screenshots/dashboard.png)
+![Export Options](screenshots/exports.png)
+
+### Error Handling
+![Import Error](screenshots/import-error.png)
+
 
 ---
 
