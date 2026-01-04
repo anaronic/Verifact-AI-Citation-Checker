@@ -1,4 +1,5 @@
 import re
+import socket
 import requests
 from functools import lru_cache
 from typing import Dict, Any
@@ -190,9 +191,16 @@ def verify_url(url: str):
         status = r.status_code
         return {"ok": status < 400, "status_code": status}
     except requests.Timeout:
-        return {"ok": False, "error": "timeout"}
+        return {"ok": False, "error_code": "timeout", "error_message": "Request timed out"}
+    except requests.ConnectionError as e:
+        msg = str(e)
+        # Common DNS/name resolution patterns
+        if "getaddrinfo" in msg or "Name or service not known" in msg or "Failed to establish a new connection" in msg:
+            return {"ok": False, "error_code": "name_resolution", "error_message": "Host could not be resolved (DNS error)"}
+        return {"ok": False, "error_code": "connection_error", "error_message": "Network connection error"}
     except Exception as e:
-        return {"ok": False, "error": str(e)}
+        # Generic fallback
+        return {"ok": False, "error_code": "network_error", "error_message": "Network error while checking URL"}
 
 
 
@@ -205,9 +213,14 @@ def verify_doi_org(doi: str) -> Dict[str, Any]:
         r = requests.head(f"https://doi.org/{doi}", timeout=5, allow_redirects=True)
         return {"ok": r.status_code < 400}
     except requests.Timeout:
-        return {"ok": False, "error": "timeout"}
-    except Exception as e:
-        return {"ok": False, "error": str(e)}
+        return {"ok": False, "error_code": "timeout", "error_message": "DOI resolution timed out"}
+    except requests.ConnectionError as e:
+        msg = str(e)
+        if "getaddrinfo" in msg or "Name or service not known" in msg:
+            return {"ok": False, "error_code": "name_resolution", "error_message": "DOI host could not be resolved (DNS error)"}
+        return {"ok": False, "error_code": "connection_error", "error_message": "Network connection error when resolving DOI"}
+    except Exception:
+        return {"ok": False, "error_code": "network_error", "error_message": "Network error while resolving DOI"}
 
 
 # -----------------------------
@@ -230,9 +243,14 @@ def verify_crossref(doi: str) -> Dict[str, Any]:
             "title": title[0] if title else None
         }
     except requests.Timeout:
-        return {"ok": False, "error": "timeout"}
-    except Exception as e:
-        return {"ok": False, "error": str(e)}
+        return {"ok": False, "error_code": "timeout", "error_message": "CrossRef request timed out"}
+    except requests.ConnectionError as e:
+        msg = str(e)
+        if "getaddrinfo" in msg or "Name or service not known" in msg:
+            return {"ok": False, "error_code": "name_resolution", "error_message": "Could not reach CrossRef (DNS error)"}
+        return {"ok": False, "error_code": "connection_error", "error_message": "Network connection error to CrossRef"}
+    except Exception:
+        return {"ok": False, "error_code": "network_error", "error_message": "Network error while contacting CrossRef"}
 
 
 # -----------------------------
@@ -245,9 +263,14 @@ def verify_semantic_scholar(doi: str) -> Dict[str, Any]:
         r = requests.get(url, timeout=5)
         return {"ok": r.status_code == 200}
     except requests.Timeout:
-        return {"ok": False, "error": "timeout"}
-    except Exception as e:
-        return {"ok": False, "error": str(e)}
+        return {"ok": False, "error_code": "timeout", "error_message": "Semantic Scholar request timed out"}
+    except requests.ConnectionError as e:
+        msg = str(e)
+        if "getaddrinfo" in msg or "Name or service not known" in msg:
+            return {"ok": False, "error_code": "name_resolution", "error_message": "Could not reach Semantic Scholar (DNS error)"}
+        return {"ok": False, "error_code": "connection_error", "error_message": "Network connection error to Semantic Scholar"}
+    except Exception:
+        return {"ok": False, "error_code": "network_error", "error_message": "Network error while contacting Semantic Scholar"}
 
 
 # -----------------------------
@@ -302,7 +325,11 @@ def verify_citation(citation: str) -> Dict[str, Any]:
                 confidence = 0.05  # Timeout/unreachable
             
             verdict = VERDICT["HALLUCINATED"]
-            reason = url_result.get("error", f"Broken or unreachable link (HTTP {status_code if status_code else 'timeout'})")
+            # Prefer friendly error messages when available
+            if url_result.get("error_message"):
+                reason = url_result.get("error_message")
+            else:
+                reason = url_result.get("error", f"Broken or unreachable link (HTTP {status_code if status_code else 'timeout'})")
 
         return {
             "citation": citation,
@@ -319,13 +346,15 @@ def verify_citation(citation: str) -> Dict[str, Any]:
         evidence["doi_resolves"] = doi_result.get("ok", False)
 
         if not evidence["doi_resolves"]:
+            # Use friendly DOI error message when present
+            doi_err_msg = doi_result.get("error_message") or doi_result.get("error")
             return {
                 "citation": citation,
                 "verdict": VERDICT["HALLUCINATED"],
                 "confidence": 0.05,
                 "confidence_label": "Low",
                 "evidence": evidence,
-                "reason": "DOI does not resolve via doi.org"
+                "reason": doi_err_msg or "DOI does not resolve via doi.org"
             }
 
         confidence = 0.45  # Base score for DOI resolution
