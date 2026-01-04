@@ -127,6 +127,20 @@
             border-left: 4px solid var(--green);
         }
 
+        .confidence-bar {
+            height: 6px;
+            background: #1f2937;
+            border-radius: 999px;
+            overflow: hidden;
+            margin-top: 8px;
+        }
+
+        .confidence-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #22d3ee, #5eead4);
+        }
+
+
         mark {
             background: rgba(245, 158, 11, 0.35);
             color: var(--text);
@@ -192,6 +206,153 @@
                 transform: rotate(360deg);
             }
         }
+
+        .dashboard {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 20px;
+            margin-bottom: 24px;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+            gap: 16px;
+        }
+
+        .stat {
+            text-align: center;
+        }
+
+        .stat-value {
+            font-size: 2rem;
+            font-weight: 700;
+            color: var(--accent);
+            margin-bottom: 4px;
+        }
+
+        .stat-label {
+            font-size: 0.8rem;
+            color: var(--muted);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .risk-meter {
+            padding: 12px;
+            border-radius: 10px;
+            text-align: center;
+            margin-top: 8px;
+        }
+
+        .risk-high {
+            background: rgba(239, 68, 68, 0.2);
+            color: var(--red);
+        }
+
+        .risk-medium {
+            background: rgba(245, 158, 11, 0.2);
+            color: var(--orange);
+        }
+
+        .risk-low {
+            background: rgba(34, 197, 94, 0.2);
+            color: var(--green);
+        }
+
+        .export-buttons {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            margin-top: -16px;
+        }
+
+        .export-btn {
+            background: linear-gradient(135deg, #0c2340, #003d82);
+            border: none;
+            border-radius: 8px;
+            padding: 10px 16px;
+            font-size: 0.9rem;
+            font-weight: 600;
+            cursor: pointer;
+            color: white;
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+
+        .export-btn:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 8px 20px rgba(12, 35, 64, 0.4);
+        }
+
+        /* Styled file chooser to match primary buttons */
+        .file-btn {
+            display: inline-block;
+            background: linear-gradient(135deg, #22d3ee, #5eead4);
+            border: none;
+            border-radius: 10px;
+            padding: 10px 16px;
+            font-size: 0.95rem;
+            font-weight: 600;
+            cursor: pointer;
+            color: #042f2e;
+            text-align: center;
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+
+        .file-btn:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 10px 25px rgba(94, 234, 212, 0.25);
+        }
+
+        .copy-btn {
+            background: none;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 6px 10px;
+            font-size: 0.85rem;
+            cursor: pointer;
+            color: var(--accent);
+            transition: all 0.2s ease;
+        }
+
+        .copy-btn:hover {
+            background: rgba(94, 234, 212, 0.1);
+            border-color: var(--accent);
+        }
+
+        .result-actions {
+            display: flex;
+            gap: 8px;
+            margin-top: 12px;
+
+        .filter-buttons {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 16px;
+            flex-wrap: wrap;
+        }
+
+        .filter-btn {
+            background: var(--panel);
+            border: 2px solid var(--border);
+            border-radius: 8px;
+            padding: 10px 16px;
+            font-size: 0.9rem;
+            font-weight: 600;
+            cursor: pointer;
+            color: var(--text);
+            transition: all 0.2s ease;
+        }
+
+        .filter-btn:hover {
+            border-color: var(--accent);
+            color: var(--accent);
+        }
+
+        .filter-btn.active {
+            background: var(--accent);
+            border-color: var(--accent);
+            color: #042f2e;
+        }
+        }
     </style>
 </head>
 
@@ -209,7 +370,14 @@
 
 
         <div class="actions">
-            <button onclick="verify()">Verify Citations</button>
+            <div style="display:flex; gap:10px; align-items:center;">
+                <input id="fileInput" type="file" accept=".txt,.pdf,.docx,.doc" style="display:none;" />
+                <label for="fileInput" class="file-btn">Choose File</label>
+                <button onclick="uploadFile()">Upload & Analyze</button>
+            </div>
+            <div style="margin-left:auto">
+                <button onclick="verify()">Verify Citations</button>
+            </div>
         </div>
 
         <div id="output"></div>
@@ -221,6 +389,110 @@
 
     <script>
         const BACKEND = "https://gfgbq-team-vanaras.onrender.com";
+        // Show selected filename next to the Choose File label
+        const fileInput = document.getElementById('fileInput');
+        const fileLabel = document.querySelector('label[for="fileInput"]');
+        if (fileInput && fileLabel) {
+            fileInput.addEventListener('change', () => {
+                if (fileInput.files && fileInput.files.length > 0) {
+                    const name = fileInput.files[0].name;
+                    fileLabel.textContent = name.length > 36 ? name.slice(0, 33) + '...' : name;
+                } else {
+                    fileLabel.textContent = 'Choose File';
+                }
+            });
+        }
+        let lastAnalysisData = null;
+        let currentFilter = "all"; // all, verified, hallucinated, unverified
+
+        function setFilter(filterType) {
+            currentFilter = filterType;
+            renderFilteredResults();
+        }
+
+        function renderFilteredResults() {
+            if (!lastAnalysisData) return;
+
+            const out = document.getElementById("output");
+            const resultsContainer = out.querySelector(".results-container");
+            if (!resultsContainer) return;
+
+            // Hide/show results based on filter
+            resultsContainer.querySelectorAll(".result").forEach(resultEl => {
+                const verdict = resultEl.className.split(" ").find(c => 
+                    ["verified", "hallucinated", "unverified", "unknown"].includes(c)
+                );
+
+                let show = true;
+                if (currentFilter === "verified") {
+                    show = verdict === "verified" || verdict === "verified_academic";
+                } else if (currentFilter === "hallucinated") {
+                    show = verdict === "hallucinated";
+                } else if (currentFilter === "unverified") {
+                    show = verdict === "unverified" || verdict === "unknown";
+                }
+
+                resultEl.style.display = show ? "block" : "none";
+            });
+
+            // Update filter button states
+            document.querySelectorAll(".filter-btn").forEach(btn => {
+                btn.classList.remove("active");
+            });
+            document.querySelector(`[data-filter="${currentFilter}"]`)?.classList.add("active");
+        }
+        function exportJSON() {
+            if (!lastAnalysisData) {
+                alert("No analysis results to export");
+                return;
+            }
+            const json = JSON.stringify(lastAnalysisData, null, 2);
+            const blob = new Blob([json], { type: "application/json" });
+            downloadFile(blob, "citation-analysis.json");
+        }
+
+        function exportCSV() {
+            if (!lastAnalysisData) {
+                alert("No analysis results to export");
+                return;
+            }
+            
+            let csv = "Citation,Verdict,Confidence,Reason\n";
+            lastAnalysisData.results.forEach(r => {
+                const citation = `"${r.citation.replace(/"/g, '""')}"`;
+                const verdict = r.verdict.toUpperCase();
+                const confidence = (r.confidence * 100).toFixed(0) + "%";
+                const reason = `"${r.reason.replace(/"/g, '""')}"`;
+                csv += `${citation},${verdict},${confidence},${reason}\n`;
+            });
+            
+            const blob = new Blob([csv], { type: "text/csv" });
+            downloadFile(blob, "citation-analysis.csv");
+        }
+
+        function downloadFile(blob, filename) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        function copyToClipboard(citation, reason, btn) {
+            const text = `Citation: ${citation}\nReason: ${reason}`;
+            navigator.clipboard.writeText(text).then(() => {
+                const originalText = btn.textContent;
+                btn.textContent = "✓ Copied!";
+                btn.style.color = "var(--green)";
+                setTimeout(() => {
+                    btn.textContent = originalText;
+                    btn.style.color = "var(--accent)";
+                }, 2000);
+            });
+        }
 
         async function verify() {
             const text = document.getElementById("text").value;
@@ -244,28 +516,122 @@
             document.getElementById("progressText").innerText = "Verifying citations…";
 
             const data = await res.json();
+            lastAnalysisData = data; // Store for export
             let originalText = text;
             let highlighted = originalText;
 
+            // Highlight verified/unverified/hallucinated citations
+            if (data.results) {
+                data.results.forEach(r => {
+                    const escaped = r.citation.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                    const regex = new RegExp(escaped, "gi");
+                    
+                    let highlightColor;
+                    if (r.verdict === "verified" || r.verdict === "verified_academic") {
+                        highlightColor = "rgba(34, 197, 94, 0.35)"; // green
+                    } else if (r.verdict === "hallucinated") {
+                        highlightColor = "rgba(239, 68, 68, 0.35)"; // red
+                    } else {
+                        highlightColor = "rgba(245, 158, 11, 0.35)"; // orange
+                    }
+                    
+                    highlighted = highlighted.replace(regex, `<mark style="background: ${highlightColor};">${r.citation}</mark>`);
+                });
+            }
+
+            // Highlight implicit citations
             if (data.implicit_citations) {
                 data.implicit_citations.forEach(hit => {
                     const escaped = hit.match.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
                     const regex = new RegExp(escaped, "gi");
                     highlighted = highlighted.replace(regex, `<mark>${hit.match}</mark>`);
                 });
+            }
 
+            // Display highlighted text if there are any citations
+            if ((data.results && data.results.length > 0) || (data.implicit_citations && data.implicit_citations.length > 0)) {
                 const display = document.getElementById("highlightedText");
                 display.style.display = "block";
-                display.innerHTML = `<div class="result unknown">${highlighted}</div>`;
+                display.innerHTML = `<div class="result unknown"><b>Highlighted Text:</b><div style="margin-top: 12px; line-height: 1.6;">${highlighted}</div></div>`;
             }
 
             document.getElementById("progressText").innerText = "Finalizing results…";
 
             out.innerHTML = "";
 
+            // Export buttons
+            out.innerHTML += `
+                <div class="export-buttons">
+                    <button class="export-btn" onclick="exportJSON()">📥 JSON</button>
+                    <button class="export-btn" onclick="exportCSV()">📊 CSV</button>
+                </div>
+            `;
+
+            // Filter buttons
+            out.innerHTML += `
+                <div class="filter-buttons">
+                    <button class="filter-btn active" data-filter="all" onclick="setFilter('all')">All Results</button>
+                    <button class="filter-btn" data-filter="verified" onclick="setFilter('verified')">✓ Verified</button>
+                    <button class="filter-btn" data-filter="hallucinated" onclick="setFilter('hallucinated')">✗ Hallucinated</button>
+                    <button class="filter-btn" data-filter="unverified" onclick="setFilter('unverified')">? Unverified</button>
+                </div>
+            `;
+
+            // Wrap results in container for filtering
+            out.innerHTML += `<div class="results-container"></div>`;
+
+            // 📊 Analytics Dashboard
+            if (data.summary) {
+                const verified = data.results.filter(r => r.verdict === "verified" || r.verdict === "verified_academic").length;
+                const hallucinated = data.results.filter(r => r.verdict === "hallucinated").length;
+                const unverified = data.results.filter(r => r.verdict === "unverified" || r.verdict === "unknown").length;
+                const risk = data.summary.hallucination_risk;
+                
+                let riskClass = "risk-low";
+                let riskLabel = "Low Risk";
+                if (risk >= 70) {
+                    riskClass = "risk-high";
+                    riskLabel = "High Risk";
+                } else if (risk >= 40) {
+                    riskClass = "risk-medium";
+                    riskLabel = "Medium Risk";
+                }
+                
+                out.innerHTML += `
+                    <div style="margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border);">
+                        <div style="font-size: 0.85rem; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); font-weight: 600;">📊 Analysis Summary</div>
+                    </div>
+                    <div class="dashboard">
+                        <div class="stat">
+                            <div class="stat-value">${data.results.length}</div>
+                            <div class="stat-label">Total Citations</div>
+                        </div>
+                        <div class="stat">
+                            <div class="stat-value" style="color: var(--green);">${verified}</div>
+                            <div class="stat-label">Verified</div>
+                        </div>
+                        <div class="stat">
+                            <div class="stat-value" style="color: var(--red);">${hallucinated}</div>
+                            <div class="stat-label">Hallucinated</div>
+                        </div>
+                        <div class="stat">
+                            <div class="stat-value" style="color: var(--orange);">${unverified}</div>
+                            <div class="stat-label">Unverified</div>
+                        </div>
+                        <div class="stat">
+                            <div class="stat-label">Hallucination Risk</div>
+                            <div class="risk-meter ${riskClass}">
+                                <b>${risk}%</b><br><small>${riskLabel}</small>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+
             if (data.implicit_citations?.length) {
                 data.implicit_citations.forEach(hit => {
-                    out.innerHTML += `
+                    const resultsContainer = out.querySelector(".results-container");
+                    resultsContainer.innerHTML += `
                         <div class="result unknown">
                             <b>⚠ Implicit Citation Detected</b>
                             <div class="status">Detected phrase:</div>
@@ -278,13 +644,31 @@
             }
 
             data.results.forEach(r => {
-                out.innerHTML += `
+                const isDOI = r.citation.startsWith("10.");
+                const isURL = r.citation.startsWith("http");
+                const prefix = isURL ? "Website:" : isDOI ? "Paper:" : "Citation:";
+                
+                const citationDisplay = r.citation.startsWith("http") 
+                    ? `<b>${prefix}</b> <a href="${r.citation}" target="_blank" style="color: var(--accent); text-decoration: none; word-break: break-all; border-bottom: 1px solid var(--accent);">${r.citation}</a>`
+                    : `<b>${prefix}</b> <b>${r.citation}</b>`;
+                
+                const resultsContainer = out.querySelector(".results-container");
+                resultsContainer.innerHTML += `
                     <div class="result ${r.verdict}">
-                        <b>${r.citation}</b>
+                        ${citationDisplay}
                         <div class="status">
-                            Status: ${r.verdict.toUpperCase()} • Confidence: ${Math.round(r.confidence * 100)}%
+                            Status: ${r.verdict.toUpperCase()} 
+                            <div style="margin-top: 6px; display: flex; align-items: center; gap: 8px;">
+                                <span>Confidence: <b>${(r.confidence * 100).toFixed(0)}%</b></span>
+                                <div class="confidence-bar" style="flex: 1;">
+                                    <div class="confidence-fill" style="width:${r.confidence * 100}%"></div>
+                                </div>
+                            </div>
                         </div>
                         <code>${r.reason}</code>
+                        <div class="result-actions">
+                            <button class="copy-btn" onclick="copyToClipboard('${r.citation.replace(/'/g, "\\'")}', '${r.reason.replace(/'/g, "\\'").slice(0, 50)}...', this)">📋 Copy</button>
+                        </div>
                     </div>
                 `;
             });
@@ -299,6 +683,97 @@
                     </div>
                 `;
             }
+        }
+
+        async function uploadFile() {
+            const input = document.getElementById('fileInput');
+            if (!input.files || input.files.length === 0) {
+                alert('Please select a file to upload (.txt, .pdf, .docx)');
+                return;
+            }
+            const file = input.files[0];
+            const out = document.getElementById('output');
+
+            out.innerHTML = `
+    <div class="result unknown">
+        <div class="loader">
+            <div class="spinner"></div>
+            <span id="progressText">Uploading file…</span>
+        </div>
+    </div>
+`;
+
+            const fd = new FormData();
+            fd.append('file', file, file.name);
+
+            const res = await fetch(BACKEND + '/upload', {
+                method: 'POST',
+                body: fd
+            });
+
+            document.getElementById('progressText').innerText = 'Analyzing file…';
+            const data = await res.json();
+            lastAnalysisData = data;
+
+            // Reuse the same rendering logic by calling the verify flow handler
+            // For simplicity, just render results by reusing existing code flow
+            // (append results to output)
+            // Clear and re-run rendering by simulating text-based response
+            // We'll set a temporary variable and then duplicate rendering below
+            let originalText = '';
+            let highlighted = '';
+
+            // proceed to reuse existing rendering block by directly inserting data handling
+            document.getElementById("progressText").innerText = "Finalizing results…";
+
+            out.innerHTML = "";
+
+            out.innerHTML += `
+                <div class="export-buttons">
+                    <button class="export-btn" onclick="exportJSON()">📥 JSON</button>
+                    <button class="export-btn" onclick="exportCSV()">📊 CSV</button>
+                </div>
+                <div class="filter-buttons">
+                    <button class="filter-btn active" data-filter="all" onclick="setFilter('all')">All Results</button>
+                    <button class="filter-btn" data-filter="verified" onclick="setFilter('verified')">✓ Verified</button>
+                    <button class="filter-btn" data-filter="hallucinated" onclick="setFilter('hallucinated')">✗ Hallucinated</button>
+                    <button class="filter-btn" data-filter="unverified" onclick="setFilter('unverified')">? Unverified</button>
+                </div>
+                <div class="results-container"></div>
+            `;
+
+            const resultsContainer = out.querySelector('.results-container');
+
+            // Build results
+            data.results.forEach(r => {
+                const isDOI = r.citation.startsWith("10.");
+                const isURL = r.citation.startsWith("http");
+                const prefix = isURL ? "Website:" : isDOI ? "Paper:" : "Citation:";
+                const citationDisplay = isURL
+                    ? `<b>${prefix}</b> <a href="${r.citation}" target="_blank" style="color: var(--accent); text-decoration: none; word-break: break-all; border-bottom: 1px solid var(--accent);">${r.citation}</a>`
+                    : `<b>${prefix}</b> <b>${r.citation}</b>`;
+
+                resultsContainer.innerHTML += `
+                    <div class="result ${r.verdict}">
+                        ${citationDisplay}
+                        <div class="status">
+                            Status: ${r.verdict.toUpperCase()}
+                            <div style="margin-top: 6px; display: flex; align-items: center; gap: 8px;">
+                                <span>Confidence: <b>${(r.confidence * 100).toFixed(0)}%</b></span>
+                                <div class="confidence-bar" style="flex: 1;">
+                                    <div class="confidence-fill" style="width:${r.confidence * 100}%"></div>
+                                </div>
+                            </div>
+                        </div>
+                        <code>${r.reason}</code>
+                        <div class="result-actions">
+                            <button class="copy-btn" onclick="copyToClipboard('${r.citation.replace(/'/g, "\\'")}', '${r.reason.replace(/'/g, "\\'").slice(0, 50)}...', this)">📋 Copy</button>
+                        </div>
+                    </div>
+                `;
+            });
+
+            renderFilteredResults();
         }
     </script>
 </body>

@@ -76,9 +76,62 @@ def extract_claims(text: str):
     return claims
 
 def extract_citations(text: str):
-    urls = re.findall(r'https?://\S+', text)
-    dois = re.findall(r'10\.\d{4,9}/[-._;()/:A-Z0-9]+', text, re.I)
-    return list(set(urls + dois))
+    # Lightweight normalization to recover URLs/DOIs split by line breaks
+    norm = normalize_citation_text(text)
+
+    urls = re.findall(r'https?://[^\s)\]\[\"\']+', norm)
+    dois = re.findall(r'10\.\d{4,9}/[-._;()/:A-Z0-9]+', norm, re.I)
+    return list(dict.fromkeys(urls + dois))
+
+
+def normalize_citation_text(text: str) -> str:
+    """Normalize text to recover URLs/DOIs that were split across line breaks or whitespace.
+
+    This function performs minimal, safe transformations:
+    - Fixes common splits like "https:\n//example.com" or "https: //example.com" -> "https://example.com"
+    - Joins DOI fragments split by whitespace: "10.1000 / xyz" -> "10.1000/xyz"
+    - Collapses accidental spaces inside URL/DOI tokens
+    """
+    # unify line endings
+    t = text.replace('\r\n', '\n').replace('\r', '\n')
+
+    # Join URL/DOI fragments split across a newline when the following
+    # fragment looks like a domain part (contains a dot) or a DOI suffix.
+    def _join_newline_fragments(m):
+        a = m.group(1)
+        b = m.group(2)
+        # if second fragment looks like a domain or contains a slash or is short numeric suffix, join
+        if '.' in b or '/' in b or (len(b) <= 4 and b.isalnum()):
+            return a + b
+        return a + '\n' + b
+
+    # Patterns like 'https://openr\n eview.net' -> join
+    t = re.sub(r'(https?:\/\/[^\s\n]{3,})\n\s*([^\s\n]{2,})', _join_newline_fragments, t, flags=re.I)
+    # Patterns like '10.1038/\ns4' or '10.1038\n/s4'
+    t = re.sub(r'(10\.\d{2,9}(?:/[^\s\n]*)?)\n\s*([^\s\n]+)', _join_newline_fragments, t, flags=re.I)
+
+    # Remove whitespace between protocol and slashes: 'https: //' -> 'https://' and 'http: //' -> 'http://'
+    t = re.sub(r'(https?:)\s*\/\s*\/', r'\1//', t, flags=re.I)
+
+    # Join tokens where 'https://' is followed by whitespace before the host
+    t = re.sub(r'(https?:\/\/)\s+([^\s]+)', r'\1\2', t, flags=re.I)
+
+    # Fix common broken 'http' with space like 'http ://' or 'https : //'
+    t = re.sub(r'http\s*:\s*\/\s*\/', 'http://', t, flags=re.I)
+    t = re.sub(r'https\s*:\s*\/\s*\/', 'https://', t, flags=re.I)
+
+    # Join DOI parts split by whitespace: '10.1234 /abcd' -> '10.1234/abcd'
+    t = re.sub(r'(10\.\d{2,9})\s*/\s*([^\s,;\)]+)', r'\1/\2', t, flags=re.I)
+
+    # Remove accidental spaces inside URLs (e.g., 'example. com' -> 'example.com') only within URL-like spans
+    # A simple heuristic: remove spaces that occur between letters/digits and dots/slashes inside tokens starting with http
+    def _collapse_url_spaces(m):
+        s = m.group(0)
+        return re.sub(r'\s+', '', s)
+
+    t = re.sub(r'https?:\/\/[^\s\n]{0,500}', _collapse_url_spaces, t, flags=re.I)
+
+    return t
 
 
 def clean_citation(citation: str):
@@ -117,8 +170,11 @@ def verify_url(url: str):
             allow_redirects=True,
             headers=HEADERS
         )
-        if r.status_code < 400:
-            return {"ok": True}
+        status = r.status_code
+        if status < 400:
+            return {"ok": True, "status_code": status}
+        else:
+            return {"ok": False, "status_code": status}
     except:
         pass
 
@@ -131,7 +187,8 @@ def verify_url(url: str):
             stream=True,
             headers=HEADERS
         )
-        return {"ok": r.status_code < 400}
+        status = r.status_code
+        return {"ok": status < 400, "status_code": status}
     except requests.Timeout:
         return {"ok": False, "error": "timeout"}
     except Exception as e:
@@ -225,20 +282,32 @@ def verify_citation(citation: str) -> Dict[str, Any]:
     if citation.startswith("http"):
         url_result = verify_url(citation)
         evidence["url_reachable"] = url_result.get("ok", False)
+        status_code = url_result.get("status_code", 0)
 
         if evidence["url_reachable"]:
-            confidence = 0.9
+            # Distribute confidence across range: 200-299 = 0.85-0.95
+            if 200 <= status_code < 300:
+                confidence = 0.85 + (status_code - 200) * 0.001
+            else:
+                confidence = 0.75
             verdict = VERDICT["VERIFIED"]
-            reason = "URL reachable"
+            reason = f"URL reachable (HTTP {status_code})"
         else:
-            confidence = 0.1
+            # Distribute hallucination across range: 0.05-0.25
+            if 400 <= status_code < 500:
+                confidence = 0.15  # Client error
+            elif status_code >= 500:
+                confidence = 0.25  # Server error (might come back online)
+            else:
+                confidence = 0.05  # Timeout/unreachable
+            
             verdict = VERDICT["HALLUCINATED"]
-            reason = url_result.get("error", "Broken or unreachable link")
+            reason = url_result.get("error", f"Broken or unreachable link (HTTP {status_code if status_code else 'timeout'})")
 
         return {
             "citation": citation,
             "verdict": verdict,
-            "confidence": confidence,
+            "confidence": round(confidence, 2),
             "confidence_label": confidence_label(confidence),
             "evidence": evidence,
             "reason": reason
@@ -253,49 +322,48 @@ def verify_citation(citation: str) -> Dict[str, Any]:
             return {
                 "citation": citation,
                 "verdict": VERDICT["HALLUCINATED"],
-                "confidence": 0.1,
+                "confidence": 0.05,
                 "confidence_label": "Low",
                 "evidence": evidence,
                 "reason": "DOI does not resolve via doi.org"
             }
 
-        confidence += 0.4
+        confidence = 0.45  # Base score for DOI resolution
 
         crossref_result = verify_crossref(citation)
 
         if crossref_result.get("ok"):
             evidence["crossref"] = True
-            confidence += 0.4
+            confidence += 0.35  # Strong signal: official metadata
             verdict = VERDICT["VERIFIED"]
             reason = "Verified via CrossRef"
 
         elif is_arxiv_doi(citation):
             # arXiv fallback
             evidence["semantic_scholar"] = True
-            confidence += 0.35
+            confidence += 0.30
             verdict = VERDICT["VERIFIED_ACADEMIC"]
             reason = "Verified as arXiv academic paper"
 
         else:
             verdict = VERDICT["UNVERIFIED"]
+            confidence += 0.15  # Weak signal: DOI resolves but no metadata
             reason = "DOI exists but CrossRef metadata unavailable"
-
 
         sem_result = verify_semantic_scholar(citation)
         if sem_result.get("ok"):
             evidence["semantic_scholar"] = True
-            confidence += 0.2
+            confidence += 0.15  # Additional validation from Semantic Scholar
             verdict = VERDICT["VERIFIED_ACADEMIC"]
             reason = "Verified via Semantic Scholar"
 
-        # NLP confidence adjustment happens later
-        confidence = round(min(confidence, 1.0), 2)
-
+        # Cap at 0.95 for DOIs
+        confidence = round(min(confidence, 0.95), 2)
 
         return {
             "citation": citation,
             "verdict": verdict,
-            "confidence": round(confidence, 2),
+            "confidence": confidence,
             "confidence_label": confidence_label(confidence),
             "evidence": evidence,
             "reason": reason

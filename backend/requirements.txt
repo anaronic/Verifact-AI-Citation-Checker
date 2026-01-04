@@ -3,3 +3,5 @@ uvicorn
 requests
 pydantic
 sentence-transformers
+PyPDF2
+python-docx
