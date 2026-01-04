@@ -6,7 +6,7 @@ Generative AI models frequently produce responses containing **fabricated, incom
 ---
 
 # Project Name  
-**VeriFactAI – AI Hallucination & Citation Verification Platform**
+**VeriFact – AI Hallucination & Citation Verification Platform**
 
 ---
 
@@ -21,19 +21,19 @@ Generative AI models frequently produce responses containing **fabricated, incom
 
 ---
 
-# 2-minute Demonstration Video Link  
-https://<demo-video-link>
+# 2-minute Demonstration Video Link  (Unlisted)
+https://youtu.be/ffK4y66ksVs
 
 ---
 
 # PPT Link  
-https://<ppt-link>
+https://tinyurl.com/2wyxataw
 
 ---
 
 # Project Overview
 
-VeriFactAI is an end-to-end AI trust prototype that evaluates the reliability of citations found in AI-generated text by focusing on citation validity rather than full claim-level fact-checking.
+VeriFact is an end-to-end AI trust prototype that evaluates the reliability of citations found in AI-generated text by focusing on citation validity rather than full claim-level fact-checking.
 
 Recent additions implemented in this fork (highlighted):
 - File upload support for `.txt`, `.pdf`, and `.docx` inputs with lightweight parsing (PyPDF2 / python-docx) and multipart upload handling.
