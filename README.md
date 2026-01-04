@@ -172,19 +172,19 @@ gfgbq-team-vanaras.vercel.app
 # Screenshots
 
 ### Core Interface
-![Basics](/screenshots/basics.png)
-![Buttons & Actions](/screenshots/buttons.png)
+![Basics](screenshots/basics.jpeg)
+![Buttons & Actions](screenshots/buttons.jpeg)
 
 ### Processing & Results
-![Loading State](/screenshots/loading.png)
-![Verification Results](/screenshots/results.png)
+![Loading State](screenshots/loading.jpeg)
+![Verification Results](screenshots/results.jpeg)
 
 ### Insights & Export
-![Dashboard](/screenshots/dashboard.png)
-![Export Options](/screenshots/exports.png)
+![Dashboard](screenshots/dashboard.jpeg)
+![Export Options](screenshots/exports.jpeg)
 
 ### Error Handling
-![Import Error](/screenshots/import-error.png)
+![Import Error](screenshots/import%20error.jpeg)
 
 
 ---
