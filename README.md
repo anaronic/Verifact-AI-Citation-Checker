@@ -33,12 +33,17 @@ https://<ppt-link>
 
 # Project Overview
 
-VeriFactAI is an end-to-end AI trust platform designed to **evaluate the reliability of citations present in AI-generated text**.  
-Instead of attempting claim-level fact checking, the system focuses on **citation validity**, which is a measurable and auditable signal of AI hallucination.
+VeriFactAI is an end-to-end AI trust prototype that evaluates the reliability of citations found in AI-generated text by focusing on citation validity rather than full claim-level fact-checking.
 
-The platform extracts references such as URLs and DOIs, validates them using trusted academic metadata sources, assigns confidence scores with explainable evidence, and explicitly flags **implicit citation claims** (e.g., “a Nature paper”, “a study shows”) that lack verifiable identifiers.
+Recent additions implemented in this fork (highlighted):
+- File upload support for `.txt`, `.pdf`, and `.docx` inputs with lightweight parsing (PyPDF2 / python-docx) and multipart upload handling.
+- A unified `POST /upload` endpoint that extracts text from documents and reuses the verification pipeline.
+- Robust extraction normalization heuristics to rejoin line-broken or fragmented URLs and DOIs (reduces malformed host verification attempts).
+- Frontend UX improvements: clickable citation links with labels (Website/Paper), highlighted source text (green/orange/red) for verified/unverified/hallucinated citations, and an analytics dashboard.
+- Export and sharing: JSON/CSV export of results, per-citation copy-to-clipboard, client-side filtering, and result summarization.
+- Lightweight NLP: removed heavy NLTK usage in favor of a small sentence-transformer embedding model and regex-based tokenization to keep runtime and installs minimal.
 
-The project is implemented as a deployable prototype with a scalable architecture suitable for future integration with advanced NLP and LLM-based verification techniques.
+The system still extracts references (URLs and DOIs), validates them via public academic metadata services, assigns confidence scores with explainable evidence, and flags implicit citation phrasing (e.g., “a Nature paper”) that lacks identifiers.
 
 ---
 
@@ -52,6 +57,13 @@ The project is implemented as a deployable prototype with a scalable architectur
 - Detects and highlights **implicit citation claims without DOIs or URLs**  
 - Assigns confidence scores with clear, evidence-based explanations  
 - Clean and simple web-based interface for demonstration and evaluation  
+
+Additional implemented features (UX & pipeline):
+- Document upload and parsing for `.txt`, `.pdf`, `.docx` files (handles common PDF/DOCX fragmentation issues)
+- Highlighted text view that color-codes citations by verification status
+- Dashboard statistics (total / verified / hallucinated / unverified) and a computed hallucination risk score
+- Export results to JSON and CSV, copy individual citation evidence to clipboard, and client-side filters to focus on verified/hallucinated/unverified items
+- Safer network verification by skipping obviously malformed tokens and repairing common DOI/URL fragments before attempting resolution
 
 ---
 
@@ -83,6 +95,15 @@ Public Academic Metadata APIs (CrossRef, Semantic Scholar)
 - Python  
 - FastAPI  
 - REST APIs  
+- Deployed on **Render**
+
+## Backend
+- Python
+- FastAPI
+- REST APIs
+- Document parsing: `PyPDF2`, `python-docx`
+- Multipart uploads: `python-multipart`
+- Lightweight NLP: `sentence-transformers` (small model), regex-based sentence splitting (NLTK removed)
 - Deployed on **Render**
 
 ## External Services
@@ -120,15 +141,17 @@ pip install -r requirements.txt
 uvicorn main:app --reload
 ````
 
-Access API docs at:
+Access API docs at (deployed):
 
 ```
-http://127.0.0.1:8000/docs
+https://gfgbq-team-vanaras.onrender.com/docs
 ```
 
-## Frontend (Local)
+## Frontend (deployed)
 
-Open `frontend/index.html` in a web browser.
+```
+gfgbq-team-vanaras.vercel.app
+```
 
 ---
 
